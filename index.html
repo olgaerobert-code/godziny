@@ -206,17 +206,20 @@ button:active { transform: scale(.97); }
 #wynik[hidden] { display: none; }
 .akcje { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 1rem; }
 .akcje button { flex: 1 1 160px; }
+.info-druk { margin: 0 0 1rem; }
+.poza-ekranem { position: absolute; left: -9999px; top: 0; width: 1000px; }
 
-/* Dokument A4 — układ odmierzony ze wzoru (Arkusz1.pdf). 1cqw = 2,1 mm na wydruku. */
+/* Dokument A4 — układ odmierzony ze wzoru (Arkusz1.pdf). --u to 1% szerokości kartki: na ekranie 1cqw, na wydruku 2,1 mm. */
 .ramka { container-type: inline-size; }
 .ramka { display: flex; flex-direction: column; gap: 24px; }
 .arkusz {
+  --u: 1cqw;
   aspect-ratio: 210 / 297;
   background: #fff;
   color: #000;
   box-shadow: var(--cien-kartki);
   border-radius: 3px;
-  padding: 8cqw 6.5cqw 0;
+  padding: calc(8 * var(--u)) calc(6.5 * var(--u)) 0;
   font-family: "Tinos", "Times New Roman", Times, serif;
   overflow: hidden;
 }
@@ -224,31 +227,31 @@ button:active { transform: scale(.97); }
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  --kreska: max(1px, .09cqw) solid #000;
+  --kreska: max(1px, calc(.09 * var(--u))) solid #000;
 }
 .arkusz th, .arkusz td { border: var(--kreska); padding: 0; }
 .arkusz .tytul {
-  height: 7cqw;
+  height: calc(7 * var(--u));
   vertical-align: bottom;
-  padding-bottom: .8cqw;
+  padding-bottom: calc(.8 * var(--u));
   text-align: center;
-  font-size: 1.95cqw;
+  font-size: calc(1.95 * var(--u));
   font-style: italic;
   font-weight: 700;
 }
-.arkusz .osoba .nazwisko { font-style: normal; font-weight: 400; margin-left: .6cqw; }
+.arkusz .osoba .nazwisko { font-style: normal; font-weight: 400; margin-left: calc(.6 * var(--u)); }
 .arkusz .osoba {
-  height: 4.3cqw;
+  height: calc(4.3 * var(--u));
   vertical-align: bottom;
-  padding: 0 0 .25cqw .2cqw;
+  padding: 0 0 calc(.25 * var(--u)) calc(.2 * var(--u));
   text-align: left;
-  font-size: 1.65cqw;
+  font-size: calc(1.65 * var(--u));
   font-style: italic;
   font-weight: 700;
 }
 .arkusz .kolumny th {
-  height: 5.7cqw;
-  font-size: 1.6cqw;
+  height: calc(5.7 * var(--u));
+  font-size: calc(1.6 * var(--u));
   font-style: italic;
   font-weight: 700;
   line-height: 1.15;
@@ -256,8 +259,8 @@ button:active { transform: scale(.97); }
   vertical-align: middle;
 }
 .arkusz tbody td {
-  height: 3.43cqw;
-  font-size: 1.75cqw;
+  height: calc(3.43 * var(--u));
+  font-size: calc(1.75 * var(--u));
   text-align: center;
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
@@ -272,10 +275,11 @@ button:active { transform: scale(.97); }
   @page { size: A4; margin: 0; } /* margines 0 wyłącza nagłówek i stopkę przeglądarki */
   html, body { background: #fff; }
   main { max-width: none; padding: 0; margin: 0; }
-  h1, .wstep, form, .akcje { display: none !important; }
+  h1, .wstep, form, .akcje, .info-druk, .poza-ekranem { display: none !important; }
   #wynik { margin: 0; }
-  .ramka { width: 210mm; display: block; }
+  .ramka { width: 210mm; display: block; container-type: normal; }
   .arkusz {
+    --u: 2.1mm; /* stała miara: druk nie zależy od szerokości okna */
     width: 210mm;
     height: 296mm; /* milimetr zapasu, żeby nie powstała pusta druga strona */
     aspect-ratio: auto;
@@ -321,9 +325,12 @@ button:active { transform: scale(.97); }
 
   <section id="wynik" hidden aria-label="Ewidencje do wydruku">
     <div class="akcje">
-      <button type="button" class="drugi" id="drukuj">Drukuj / PDF</button>
+      <button type="button" class="drugi" id="drukuj">Drukuj</button>
+      <button type="button" class="drugi" id="pdf">Pobierz PDF</button>
       <button type="button" class="drugi" id="ponownie">Losuj ponownie</button>
     </div>
+    <p id="bladDruku" class="komunikat info-druk" role="alert"></p>
+    <p class="podpowiedz info-druk">Okno drukowania się nie otwiera albo nie ma w nim Twojej drukarki? Kliknij „Pobierz PDF” i wydrukuj zapisany plik.</p>
     <div class="ramka" id="arkusze"></div>
   </section>
 </main>
@@ -567,7 +574,8 @@ button:active { transform: scale(.97); }
       cel.animate([{ opacity: 0.4, filter: 'blur(1.5px)' }, { opacity: 1, filter: 'blur(0)' }],
         { duration: 200, easing: 'cubic-bezier(.23, 1, .32, 1)' });
     }
-    $('drukuj').textContent = o.lista.length > 1 ? 'Drukuj / PDF (' + o.lista.length + ')' : 'Drukuj / PDF';
+    $('drukuj').textContent = o.lista.length > 1 ? 'Drukuj (' + o.lista.length + ')' : 'Drukuj';
+    $('bladDruku').textContent = '';
 
     var sekcja = $('wynik');
     var bylUkryty = sekcja.hidden;
@@ -575,12 +583,138 @@ button:active { transform: scale(.97); }
     if (bylUkryty) sekcja.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   }
 
-  function drukuj() {
-    var tytul = document.title;
+  function nazwaPliku() {
     var jedna = ostatni.lista.length === 1 && ostatni.lista[0].imie;
-    document.title = 'Ewidencja ' + ostatni.rok + '-' + dwie(ostatni.mc) + (jedna ? ' ' + jedna : ''); // nazwa pliku PDF
-    window.print();
-    setTimeout(function () { document.title = tytul; }, 500);
+    var nazwa = 'Ewidencja ' + ostatni.rok + '-' + dwie(ostatni.mc) + (jedna ? ' ' + jedna : '');
+    return nazwa.replace(/[\\\/:*?"<>|]+/g, ' ').trim();
+  }
+
+  var TYTUL = document.title;
+  var oknoDruku = false;
+  window.addEventListener('beforeprint', function () { oknoDruku = true; $('bladDruku').textContent = ''; });
+  window.addEventListener('afterprint', function () { document.title = TYTUL; });
+
+  function drukNieDziala() {
+    document.title = TYTUL;
+    $('bladDruku').textContent = 'Okno drukowania się nie otworzyło. Kliknij „Pobierz PDF” i wydrukuj zapisany plik.';
+  }
+
+  function drukuj() {
+    if (!ostatni) return;
+    $('bladDruku').textContent = '';
+    oknoDruku = false;
+    document.title = nazwaPliku(); // podpowiadana nazwa pliku PDF; wraca po zamknięciu okna druku
+    try { window.print(); } catch (err) {
+      if (window.console) console.error(err);
+      drukNieDziala();
+      return;
+    }
+    // Przeglądarka zgłasza otwarcie druku zdarzeniem beforeprint. Cisza = okno się nie pokazało.
+    setTimeout(function () { if (!oknoDruku) drukNieDziala(); }, 1500);
+  }
+
+  // PDF bez okna druku: kartki rysowane na płótnie w 300 dpi i wkładane do pliku jako obrazy.
+  var PDF_SZER = 2480, PDF_WYS = 3508;
+
+  function rysujArkusz(a, ctx) {
+    var baza = a.getBoundingClientRect(), s = PDF_SZER / baza.width;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, PDF_SZER, PDF_WYS);
+    ctx.fillStyle = ctx.strokeStyle = '#000';
+    ctx.lineWidth = 3;
+    ctx.textBaseline = 'alphabetic';
+    a.querySelectorAll('th, td').forEach(function (k) {
+      var r = k.getBoundingClientRect();
+      ctx.strokeRect(Math.round((r.left - baza.left) * s), Math.round((r.top - baza.top) * s), Math.round(r.width * s), Math.round(r.height * s));
+    });
+    var teksty = document.createTreeWalker(a.querySelector('table'), NodeFilter.SHOW_TEXT), w;
+    while ((w = teksty.nextNode())) {
+      var st = getComputedStyle(w.parentElement), slowo, re = /\S+/g;
+      ctx.font = st.fontStyle + ' ' + st.fontWeight + ' ' + parseFloat(st.fontSize) * s + 'px ' + st.fontFamily;
+      while ((slowo = re.exec(w.data))) { // po słowie, żeby zachować łamanie wierszy
+        var zakres = document.createRange();
+        zakres.setStart(w, slowo.index);
+        zakres.setEnd(w, slowo.index + slowo[0].length);
+        var p = zakres.getBoundingClientRect(), m = ctx.measureText(slowo[0]);
+        var gora = m.fontBoundingBoxAscent, dol = m.fontBoundingBoxDescent;
+        ctx.fillText(slowo[0], (p.left - baza.left) * s, (p.top - baza.top) * s + (p.height * s - gora - dol) / 2 + gora);
+      }
+    }
+  }
+
+  async function obrazSzary(ctx) {
+    var px = ctx.getImageData(0, 0, PDF_SZER, PDF_WYS).data, szare = new Uint8Array(PDF_SZER * PDF_WYS);
+    for (var i = 0; i < szare.length; i++) szare[i] = px[i * 4];
+    var strumien = new Blob([szare]).stream().pipeThrough(new CompressionStream('deflate'));
+    return new Uint8Array(await new Response(strumien).arrayBuffer());
+  }
+
+  function zlozPdf(obrazy) {
+    var czesci = [], dlugosc = 0, miejsca = [], koder = new TextEncoder();
+    function pisz(x) {
+      var bajty = typeof x === 'string' ? koder.encode(x) : x;
+      czesci.push(bajty); dlugosc += bajty.length;
+    }
+    function obiekt(nr, slownik, dane) {
+      miejsca[nr] = dlugosc;
+      pisz(nr + ' 0 obj\n' + slownik + '\n');
+      if (dane) { pisz('stream\n'); pisz(dane); pisz('\nendstream\n'); }
+      pisz('endobj\n');
+    }
+    pisz('%PDF-1.4\n');
+    obiekt(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obiekt(2, '<< /Type /Pages /Count ' + obrazy.length + ' /Kids [' +
+      obrazy.map(function (_, i) { return (3 + i * 3) + ' 0 R'; }).join(' ') + '] >>');
+    obrazy.forEach(function (obraz, i) {
+      var nr = 3 + i * 3, tresc = koder.encode('q 595.28 0 0 841.89 0 0 cm /Im Do Q');
+      obiekt(nr, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Contents ' + (nr + 1) +
+        ' 0 R /Resources << /XObject << /Im ' + (nr + 2) + ' 0 R >> >> >>');
+      obiekt(nr + 1, '<< /Length ' + tresc.length + ' >>', tresc);
+      obiekt(nr + 2, '<< /Type /XObject /Subtype /Image /Width ' + PDF_SZER + ' /Height ' + PDF_WYS +
+        ' /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ' + obraz.length + ' >>', obraz);
+    });
+    var xref = dlugosc, ile = 3 + obrazy.length * 3;
+    pisz('xref\n0 ' + ile + '\n0000000000 65535 f \n');
+    for (var n = 1; n < ile; n++) pisz(String(miejsca[n]).padStart(10, '0') + ' 00000 n \n');
+    pisz('trailer\n<< /Size ' + ile + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+    return new Blob(czesci, { type: 'application/pdf' });
+  }
+
+  async function pobierzPdf() {
+    if (!ostatni) return;
+    var o = ostatni, nazwa = nazwaPliku() + '.pdf', guzik = $('pdf'), opis = guzik.textContent;
+    var kulisy = document.createElement('div');
+    $('bladDruku').textContent = '';
+    guzik.disabled = true;
+    guzik.textContent = 'Tworzę PDF…';
+    try {
+      kulisy.className = 'ramka poza-ekranem';
+      kulisy.setAttribute('aria-hidden', 'true');
+      o.lista.forEach(function (osoba) { kulisy.appendChild(arkusz(o, osoba)); });
+      document.body.appendChild(kulisy);
+      // Czekamy na czcionkę dokumentu, ale nie dłużej niż 3 s (bez niej zadziała Times).
+      if (document.fonts) await Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 3000); })]);
+      var plotno = document.createElement('canvas');
+      plotno.width = PDF_SZER; plotno.height = PDF_WYS;
+      var ctx = plotno.getContext('2d', { willReadFrequently: true }), obrazy = [];
+      for (var i = 0; i < kulisy.children.length; i++) {
+        rysujArkusz(kulisy.children[i], ctx);
+        obrazy.push(await obrazSzary(ctx));
+      }
+      var adres = URL.createObjectURL(zlozPdf(obrazy)), link = document.createElement('a');
+      link.href = adres; link.download = nazwa;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(adres); }, 60000);
+    } catch (err) {
+      if (window.console) console.error(err);
+      $('bladDruku').textContent = 'Nie udało się utworzyć PDF. Odśwież stronę i spróbuj jeszcze raz.';
+    } finally {
+      kulisy.remove();
+      guzik.disabled = false;
+      guzik.textContent = opis;
+    }
   }
 
   // Błąd nigdy nie może zostać cichy: zamiast „nic się nie dzieje” pokaż, co zrobić.
@@ -603,6 +737,7 @@ button:active { transform: scale(.97); }
     pokaz(true);
   }));
   $('drukuj').addEventListener('click', drukuj);
+  $('pdf').addEventListener('click', pobierzPdf);
 })();
 </script>
 </body>
