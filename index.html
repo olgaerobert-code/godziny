@@ -267,6 +267,13 @@ button:active { transform: scale(.97); }
 }
 .arkusz tbody td.suma { font-weight: 700; }
 
+/* Poprawianie gotowej ewidencji: klik w datę, godzinę albo imię i nazwisko */
+.arkusz .edyt { cursor: text; outline: none; }
+.arkusz .nazwisko { display: inline-block; min-width: calc(30 * var(--u)); padding: 0 calc(.3 * var(--u)); }
+@media (hover: hover) and (pointer: fine) { .arkusz .edyt:hover { background: #F1F2F6; } }
+.arkusz .edyt:focus { background: #FBEFF4; outline: 2px solid #9E2A5E; outline-offset: -2px; }
+.arkusz .zle { background: #FDECEA; color: #B3261E; }
+
 @media (max-width: 380px) {
   .karta { padding: 16px; }
 }
@@ -288,6 +295,7 @@ button:active { transform: scale(.97); }
     break-inside: avoid;
   }
   .arkusz + .arkusz { break-before: page; } /* każda osoba na osobnej kartce */
+  .arkusz .edyt, .arkusz .zle { background: none !important; outline: none !important; color: #000 !important; }
 }
 </style>
 </head>
@@ -330,6 +338,8 @@ button:active { transform: scale(.97); }
       <button type="button" class="drugi" id="ponownie">Losuj ponownie</button>
     </div>
     <p id="bladDruku" class="komunikat info-druk" role="alert"></p>
+    <p class="podpowiedz info-druk">Na kartce możesz poprawić datę, godziny „od” i „do” oraz imię i nazwisko: kliknij i wpisz. Ilość godzin i suma przeliczą się same. Pusty wiersz możesz uzupełnić, a niepotrzebny dzień wyczyścić.</p>
+    <p id="uwagi" class="komunikat info-druk" role="status"></p>
     <p class="podpowiedz info-druk">Okno drukowania się nie otwiera albo nie ma w nim Twojej drukarki? Kliknij „Pobierz PDF” i wydrukuj zapisany plik.</p>
     <div class="ramka" id="arkusze"></div>
   </section>
@@ -530,7 +540,7 @@ button:active { transform: scale(.97); }
         if (!pierwszyZly) pierwszyZly = pole;
         return;
       }
-      lista.push({ imie: imie, wynik: wynik });
+      lista.push({ imie: imie, wynik: wynik, wiersze: zWpisow(wynik.wpisy, w.mc, w.rok), forma: o });
     });
     if (pierwszyZly) { pokazBlad('Popraw zaznaczone wiersze.'); pierwszyZly.focus(); return; }
     if (!lista.length) { pokazBlad('Wpisz godziny przynajmniej dla jednej osoby.'); osoby[0].imie.focus(); return; }
@@ -543,26 +553,160 @@ button:active { transform: scale(.97); }
     var td = document.createElement('td');
     td.textContent = tekst || '';
     tr.appendChild(td);
+    return td;
+  }
+
+  // Ewidencja jako 31 wierszy tekstu (data, od, do). Poprawki na kartce zmieniają te teksty,
+  // a ilość godzin i suma zawsze liczą się z nich na nowo.
+  var POLA = ['data', 'od', 'do'];
+
+  function zWpisow(wpisy, mc, rok) {
+    var wiersze = [];
+    for (var i = 0; i < WIERSZY; i++) {
+      var x = wpisy[i];
+      wiersze.push(x ? { data: dwie(x.dzien) + '.' + dwie(mc) + '.' + rok, od: R.formatCzasu(x.start), do: R.formatCzasu(x.koniec) }
+        : { data: '', od: '', do: '' });
+    }
+    return wiersze;
+  }
+
+  // "9", "9:30", "9.30", "930" -> minuty; '' gdy puste; null gdy błędne.
+  function czytajCzas(t) {
+    t = t.trim();
+    if (!t) return '';
+    var m = /^(\d{1,2})(?:[:.,](\d{2}))?$/.exec(t) || /^(\d{1,2})(\d{2})$/.exec(t);
+    if (!m) return null;
+    var h = +m[1], mi = +(m[2] || 0);
+    if (mi > 59 || h > 24 || (h === 24 && mi > 0)) return null;
+    return h * 60 + mi;
+  }
+  function czasTekst(min) { return dwie(Math.floor(min / 60)) + ':' + dwie(min % 60); }
+  function godzinyTekst(min) { return String(Math.round(min / 60 * 100) / 100).replace('.', ','); }
+
+  // "5", "5.12", "05.12.2026" -> "05.12.2026"; brakujący miesiąc i rok bierzemy z ewidencji.
+  function czytajDate(t, o) {
+    t = t.trim();
+    if (!t) return '';
+    var m = /^(\d{1,2})(?:[.\-\/](\d{1,2})(?:[.\-\/](\d{4}|\d{2}))?)?\.?$/.exec(t);
+    if (!m) return null;
+    var d = +m[1], mc = m[2] ? +m[2] : o.mc, r = m[3] ? +m[3] : o.rok;
+    if (r < 100) r += 2000;
+    var x = new Date(Date.UTC(r, mc - 1, d));
+    if (x.getUTCMonth() !== mc - 1 || x.getUTCDate() !== d) return null;
+    return dwie(d) + '.' + dwie(mc) + '.' + r;
+  }
+
+  // aktywny = w tym wierszu ktoś właśnie pisze; brakujące pola zaznaczamy dopiero po wyjściu z wiersza.
+  function ocenWiersz(w, o, aktywny) {
+    var x = { pusty: !w.data.trim() && !w.od.trim() && !w.do.trim(), min: null };
+    var data = czytajDate(w.data, o), od = czytajCzas(w.od), dd = czytajCzas(w.do), brak = !x.pusty && !aktywny;
+    x.zle = { data: data === null || (brak && data === ''), od: od === null || (brak && od === ''), do: dd === null || (brak && dd === '') };
+    if (typeof od === 'number' && typeof dd === 'number') {
+      if (dd > od) x.min = dd - od; else x.zle.do = true; // koniec musi być po początku
+    }
+    return x;
+  }
+
+  function pokazUwagi() {
+    var n = 0;
+    ostatni.lista.forEach(function (osoba) { n += osoba.bledy || 0; });
+    $('uwagi').textContent = n ? 'Popraw pola zaznaczone na czerwono (' + n + '). Godzinę wpisz np. 9:30, datę np. 05.' +
+      dwie(ostatni.mc) + '.' + ostatni.rok + '. Koniec pracy musi być po początku.' : '';
+  }
+
+  function oznaczZmiane() {
+    ostatni.zmienione = true;
+    $('ponownie').textContent = 'Losuj ponownie (usunie poprawki)';
+  }
+
+  var TRYB_EDYCJI = (function () {
+    var d = document.createElement('div');
+    try { d.contentEditable = 'plaintext-only'; } catch (e) { /* starsza przeglądarka */ }
+    return d.contentEditable === 'plaintext-only' ? 'plaintext-only' : 'true';
+  })();
+
+  function edytowalna(el, naZmiane, naWyjscie) {
+    el.contentEditable = TRYB_EDYCJI;
+    el.spellcheck = false;
+    el.classList.add('edyt');
+    el.addEventListener('input', naZmiane);
+    el.addEventListener('blur', naWyjscie);
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { el.blur(); return; }
+      if (e.key !== 'Enter') return;
+      e.preventDefault(); // Enter przechodzi wiersz niżej, nie łamie tekstu
+      var nizej = el.tagName === 'TD' && el.parentNode.nextElementSibling;
+      var cel = nizej && nizej.children[el.cellIndex];
+      if (!cel) { el.blur(); return; }
+      cel.focus();
+      getSelection().selectAllChildren(cel);
+    });
+    el.addEventListener('paste', function (e) {
+      e.preventDefault();
+      var tekst = ((e.clipboardData || window.clipboardData).getData('text') || '').replace(/\s+/g, ' ').trim();
+      document.execCommand('insertText', false, tekst);
+    });
   }
 
   function arkusz(o, osoba) {
     var a = $('wzor').content.firstElementChild.cloneNode(true);
-    a.querySelector('.nazwisko').textContent = osoba.imie;
-    a.setAttribute('aria-label', 'Ewidencja: ' + (osoba.imie || 'bez nazwiska'));
-    var tb = a.querySelector('tbody'), wpisy = osoba.wynik.wpisy;
-    var wierszSumy = wpisy.length + 1; // jeden pusty wiersz odstępu pod ostatnim dniem
-    for (var i = 0; i < WIERSZY; i++) {
-      var x = wpisy[i], tr = document.createElement('tr');
-      komorka(tr, x && dwie(x.dzien) + '.' + dwie(o.mc) + '.' + o.rok);
-      komorka(tr, x && R.formatCzasu(x.start));
-      komorka(tr, x && R.formatCzasu(x.koniec));
-      // Suma liczona z wierszy, nie przepisana z pola, więc sama sprawdza wynik.
-      komorka(tr, x ? R.formatGodzin(x.koniec - x.start) : i === wierszSumy ? R.formatGodzin(R.sumaWpisow(wpisy)) : '');
-      if (i === wierszSumy) tr.lastChild.className = 'suma';
+    var imie = a.querySelector('.nazwisko');
+    function etykieta() { a.setAttribute('aria-label', 'Ewidencja: ' + (osoba.imie || 'bez nazwiska')); }
+    imie.textContent = osoba.imie;
+    imie.setAttribute('aria-label', 'Imię i nazwisko');
+    etykieta();
+    edytowalna(imie, function () {
+      osoba.imie = imie.textContent.replace(/\s+/g, ' ').trim();
+      etykieta();
+      oznaczZmiane();
+      if (osoba.forma && osoba.forma.imie.isConnected) { osoba.forma.imie.value = osoba.imie; zapamietaj(); } // poprawka trafia też do listy osób
+    }, function () { imie.textContent = osoba.imie; });
+
+    var tb = a.querySelector('tbody'), komorki = [];
+    osoba.wiersze.forEach(function (w) {
+      var tr = document.createElement('tr'), k = {};
+      POLA.forEach(function (pole) {
+        var td = k[pole] = komorka(tr, w[pole]);
+        edytowalna(td, function () { w[pole] = td.textContent; przelicz(); oznaczZmiane(); }, function () {
+          var v = pole === 'data' ? czytajDate(w[pole], o) : czytajCzas(w[pole]);
+          setTimeout(przelicz, 0); // po przejściu do innego pola sprawdź, czy wiersz jest kompletny
+          if (v === null) return; // błędne zostaje do poprawy
+          w[pole] = typeof v === 'number' ? czasTekst(v) : v;
+          if (td.textContent !== w[pole]) td.textContent = w[pole];
+        });
+      });
+      k.godz = komorka(tr, '');
       komorka(tr, ''); // podpis zleceniobiorcy
       komorka(tr, ''); // podpis zleceniodawcy
       tb.appendChild(tr);
+      komorki.push(k);
+    });
+
+    function przelicz() {
+      var suma = 0, ostatniPelny = -1, bledy = 0;
+      var teraz = document.activeElement, wiersz = teraz && teraz.closest ? teraz.closest('tr') : null;
+      var oceny = osoba.wiersze.map(function (w, i) {
+        var x = ocenWiersz(w, o, komorki[i].data.parentNode === wiersz);
+        if (!x.pusty) ostatniPelny = i;
+        if (x.min !== null) suma += x.min;
+        POLA.forEach(function (pole) {
+          komorki[i][pole].classList.toggle('zle', x.zle[pole]);
+          if (x.zle[pole]) bledy++;
+        });
+        return x;
+      });
+      // Suma stoi jeden pusty wiersz pod ostatnim dniem (albo tuż pod nim, gdy brakuje miejsca).
+      var iSumy = ostatniPelny < 0 ? -1 : Math.min(ostatniPelny + 2, WIERSZY - 1);
+      if (iSumy === ostatniPelny) iSumy = -1;
+      oceny.forEach(function (x, i) {
+        var g = komorki[i].godz;
+        g.className = i === iSumy ? 'suma' : '';
+        g.textContent = x.min !== null ? godzinyTekst(x.min) : i === iSumy ? godzinyTekst(suma) : '';
+      });
+      osoba.bledy = bledy;
+      pokazUwagi();
     }
+    przelicz();
     return a;
   }
 
@@ -575,6 +719,7 @@ button:active { transform: scale(.97); }
         { duration: 200, easing: 'cubic-bezier(.23, 1, .32, 1)' });
     }
     $('drukuj').textContent = o.lista.length > 1 ? 'Drukuj (' + o.lista.length + ')' : 'Drukuj';
+    $('ponownie').textContent = o.zmienione ? 'Losuj ponownie (usunie poprawki)' : 'Losuj ponownie';
     $('bladDruku').textContent = '';
 
     var sekcja = $('wynik');
@@ -730,9 +875,10 @@ button:active { transform: scale(.97); }
   $('formularz').addEventListener('submit', function (e) { e.preventDefault(); bezpiecznie(licz)(); });
   $('ponownie').addEventListener('click', bezpiecznie(function () {
     if (!ostatni) return;
+    ostatni.zmienione = false;
     ostatni.lista.forEach(function (osoba) {
       var nowy = R.rozdziel(ostatni.rok, ostatni.mc, osoba.wynik.suma / 2, ostatni.opcje);
-      if (!nowy.blad) osoba.wynik = nowy;
+      if (!nowy.blad) { osoba.wynik = nowy; osoba.wiersze = zWpisow(nowy.wpisy, ostatni.mc, ostatni.rok); }
     });
     pokaz(true);
   }));
